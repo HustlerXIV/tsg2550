@@ -1,4 +1,4 @@
-type IconName = "shield" | "building" | "lines" | "spray" | "person" | "check";
+export type IconName = "shield" | "building" | "lines" | "spray" | "person" | "check";
 
 const PATHS: Record<IconName, React.ReactNode> = {
   shield: <path d="M12 2l8 3v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V5l8-3z" />,

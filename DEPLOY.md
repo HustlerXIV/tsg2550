@@ -1,135 +1,86 @@
-# Deploy — tsg2550.com
+# Deploy — tsg2550.com บน Vercel
 
-เซิร์ฟเวอร์: `45.136.253.173` (ubuntu, root)
-Reverse proxy: **nginx บน host** + certbot (ไม่ใช่ Caddy)
-แอปรันใน Docker ที่ `127.0.0.1:4187`
+## ขั้นที่ 0 — เอา Cloudflare Worker ออกก่อน (ห้ามข้าม)
+
+ตอนนี้ `tsg2550.com` ถูก Worker จับอยู่ **Worker route ทำงานก่อน DNS เสมอ**
+ถ้าแก้ A record อย่างเดียวโดยไม่ถอด Worker ออก traffic จะยังวิ่งเข้า Worker เหมือนเดิม
+
+Cloudflare → **Compute (Workers) → Workers & Pages** → เลือก worker ที่ใช้โดเมนนี้
+→ **Settings → Domains & Routes** → ลบรายการที่เป็น `tsg2550.com`
+
+- ถ้าเป็น **Custom Domain**: Cloudflare ล็อก DNS record ไว้ ต้องลบตรงนี้ก่อนถึงจะแก้ในหน้า DNS ได้
+- ถ้าเป็น **Route** (เช่น `tsg2550.com/*`): ลบทิ้งได้เลย
 
 ---
 
-## ขั้นที่ 0 — DNS ที่ Cloudflare (ทำก่อน ห้ามข้าม)
+## ขั้นที่ 1 — เพิ่มโดเมนใน Vercel
 
-ตอนนี้ `tsg2550.com` ชี้ไป Cloudflare แต่ Cloudflare ยังไม่ได้ชี้ต่อมาที่เครื่องนี้
+Vercel → เลือกโปรเจกต์ → **Settings → Domains → Add Domain**
 
-ใน Cloudflare dashboard → DNS:
+เพิ่มทั้งสองตัว:
 
-| Type | Name  | Content           | Proxy status        |
-|------|-------|-------------------|---------------------|
-| A    | `@`   | `45.136.253.173`  | **DNS only** (เมฆเทา) |
-| A    | `www` | `45.136.253.173`  | **DNS only** (เมฆเทา) |
+- `tsg2550.com`
+- `www.tsg2550.com`
 
-ต้องเป็น **เมฆเทา** ตอนนี้ เพราะ certbot ต้องยืนยันตัวตนผ่าน HTTP ตรงมาที่เครื่อง
-ถ้าเปิดเมฆส้มไว้ Cloudflare จะขวางและออก cert ไม่ผ่าน (เดี๋ยวขั้นที่ 5 ค่อยเปิดกลับ)
+Vercel จะแสดงค่า DNS ที่ต้องใช้ **ให้ก๊อปจากหน้าจอนั้น** อย่าใช้ค่าจากบล็อกหรือบทความเก่า
+ปัจจุบัน CNAME ของ subdomain เป็นค่าเฉพาะโปรเจกต์ (เช่น `d1d4fc829fe7bc7c.vercel-dns-017.com`)
+ไม่ใช่ `cname.vercel-dns.com` แบบสมัยก่อนแล้ว
 
-รอ DNS กระจาย แล้วเช็คให้ได้ IP เครื่องนี้ก่อนไปต่อ:
+---
+
+## ขั้นที่ 2 — ตั้ง DNS ที่ Cloudflare
+
+Cloudflare → **DNS → Records** ลบ record เดิมของ `@` และ `www` แล้วเพิ่ม:
+
+| Type | Name | Value | Proxy |
+|---|---|---|---|
+| A | `@` | `76.76.21.21` (หรือค่าที่ Vercel แสดง) | **DNS only** (เมฆเทา) |
+| CNAME | `www` | **ค่าที่ Vercel แสดงในหน้า Domains** | **DNS only** (เมฆเทา) |
+
+### ทำไมต้องเมฆเทา
+
+Vercel เป็น CDN + ออก SSL ให้อยู่แล้ว การเปิดเมฆส้มคือซ้อน CDN สองชั้น ผลคือ:
+
+- Vercel ออก certificate ไม่ผ่าน (ตรวจสอบโดเมนไม่ได้)
+- ถ้า Cloudflare SSL mode เป็น Flexible จะเกิด redirect วนไม่จบ
+- cache สองชั้นทำให้ deploy ใหม่แล้วเว็บไม่อัปเดต แก้ยาก
+
+ถ้าจำเป็นต้องใช้ฟีเจอร์ Cloudflare (WAF/Bot) ค่อยเปิดเมฆส้มทีหลัง **หลังจาก Vercel ออก cert สำเร็จแล้ว**
+และต้องตั้ง SSL/TLS mode เป็น **Full (strict)** เท่านั้น
+
+---
+
+## ขั้นที่ 3 — ตรวจ
 
 ```bash
-dig +short tsg2550.com     # ต้องได้ 45.136.253.173
+dig +short tsg2550.com          # ควรได้ 76.76.21.21
+dig +short www.tsg2550.com      # ควรได้ค่า CNAME ของ Vercel
 ```
+
+กลับไปที่ Vercel → Settings → Domains ต้องขึ้น **Valid Configuration** และมีไอคอนแม่กุญแจ
+ปกติใช้เวลาไม่กี่นาที ถ้าเกิน 30 นาทีให้เช็คว่าถอด Worker ครบหรือยัง
+
+เสร็จแล้วเปิด `https://tsg2550.com` ได้เลย
 
 ---
 
-## ขั้นที่ 1 — เก็บกวาด Caddy ที่ค้าง (ไม่บังคับ แต่ควรทำ)
+## หมายเหตุโปรเจกต์
 
-process caddy ค้างมาตั้งแต่ ก.ค. ไม่ถือพอร์ต และ config ที่มันชี้ไปไม่มีอยู่จริง
+- Vercel รู้จัก Next.js อัตโนมัติ ไม่ต้องตั้ง build command หรือ output directory
+- ตรวจว่า **Install Command** ใช้ pnpm (Vercel อ่านจาก `packageManager` ใน package.json ให้เอง)
+- ไม่ต้องใช้ Dockerfile / nginx / port 4187 อีกแล้ว (ย้ายไป `_to_delete/old-deploy/` แล้ว)
+- `output: "standalone"` ใน `next.config.ts` ไม่จำเป็นบน Vercel แต่ทิ้งไว้ก็ไม่เสียหาย
+  — ถ้าจะกลับไป self-host ด้วย Docker ในอนาคตยังใช้ได้
+
+## ถ้ายังไม่ได้ต่อ Git
+
+โฟลเดอร์นี้ยังไม่ได้ init git — Vercel deploy ได้สองทาง:
 
 ```bash
-ss -tlnp | grep caddy      # ยืนยันอีกรอบว่าไม่คืนอะไร
-kill 867438                # PID อาจเปลี่ยน — เช็คด้วย: ps aux | grep [c]addy
+# ทาง A: ต่อ GitHub (แนะนำ — push แล้ว deploy อัตโนมัติ)
+git init && git add -A && git commit -m "init"
+# สร้าง repo บน GitHub แล้ว push → Import Project ใน Vercel
+
+# ทาง B: deploy ตรงจากเครื่อง
+npx vercel --prod
 ```
-
----
-
-## ขั้นที่ 2 — ส่งโค้ดขึ้นเซิร์ฟเวอร์
-
-จากเครื่อง Mac (โฟลเดอร์ `tsg2550-web`):
-
-```bash
-rsync -avz --delete \
-  --exclude node_modules --exclude .next --exclude .git \
-  ./ root@45.136.253.173:/opt/tsg2550-web/
-```
-
-> วางที่ `/opt` ไม่ใช่ `/root` — คนอื่นในทีมที่ไม่ได้ล็อกอิน root ดูแลต่อได้
-> และ backup script ส่วนใหญ่ข้าม `/root` โดยปริยาย
-
----
-
-## ขั้นที่ 3 — build + run
-
-```bash
-ssh root@45.136.253.173
-cd /opt/tsg2550-web
-docker compose up -d --build
-
-docker compose ps                  # ต้องเห็น (healthy) ภายใน ~30 วิ
-curl -I http://127.0.0.1:4187/     # ต้องได้ 200
-```
-
-**build บนเซิร์ฟเวอร์เท่านั้น** — MacBook เป็น arm64 แต่เซิร์ฟเวอร์เป็น x86_64
-อย่า `docker save` จากเครื่อง Mac ไปโหลดบนนั้น
-
----
-
-## ขั้นที่ 4 — nginx + SSL
-
-```bash
-cd /opt/tsg2550-web
-cp nginx-tsg2550.conf /etc/nginx/sites-available/tsg2550.com
-ln -s /etc/nginx/sites-available/tsg2550.com /etc/nginx/sites-enabled/
-nginx -t && systemctl reload nginx
-
-curl -I http://tsg2550.com/        # ต้องได้ 200 ผ่าน nginx แล้ว
-
-certbot --nginx -d tsg2550.com -d www.tsg2550.com
-```
-
-certbot จะเติมบล็อก `listen 443 ssl` + redirect ให้เอง เหมือน `tasks.codecipher.co`
-
-```bash
-curl -I https://tsg2550.com/
-certbot renew --dry-run            # เช็คว่าต่ออายุอัตโนมัติจะทำงาน
-```
-
----
-
-## ขั้นที่ 5 — เปิด Cloudflare proxy กลับ (ถ้าต้องการ)
-
-กลับไปที่ Cloudflare DNS เปลี่ยนทั้งสอง record เป็น **เมฆส้ม (Proxied)**
-แล้วไปที่ SSL/TLS → ตั้ง encryption mode เป็น **Full (strict)**
-
-ห้ามใช้ Flexible — จะเกิด redirect วนไม่รู้จบกับ HTTPS redirect ที่ certbot ใส่ไว้
-
-ถ้าเปิดเมฆส้ม certbot renew ครั้งถัดไป (อีก ~60 วัน) จะยังผ่าน
-เพราะ Cloudflare ปล่อย `/.well-known/acme-challenge/` ทะลุไปหา origin ให้อยู่แล้ว
-
----
-
-## อัปเดตเว็บครั้งต่อไป
-
-```bash
-# จาก Mac
-rsync -avz --delete --exclude node_modules --exclude .next --exclude .git \
-  ./ root@45.136.253.173:/opt/tsg2550-web/
-
-# บนเซิร์ฟเวอร์
-cd /opt/tsg2550-web && docker compose up -d --build
-```
-
-ไม่ต้องแตะ nginx อีก
-
----
-
-## แก้ปัญหา
-
-| อาการ | สาเหตุที่พบบ่อย |
-|---|---|
-| `curl 127.0.0.1:4187` ไม่ตอบ | `docker compose logs web` — ดูว่า build ผ่านไหม |
-| nginx 502 | คอนเทนเนอร์ดับ หรือ publish port ไม่ตรง (`docker compose ps`) |
-| certbot fail | DNS ยังเป็นเมฆส้ม หรือยังไม่ชี้มา `45.136.253.173` |
-| redirect วนไม่จบ | Cloudflare SSL mode เป็น Flexible → เปลี่ยนเป็น Full (strict) |
-| port 4187 ชน | `ss -tlnp \| grep 4187` — เปลี่ยนเลขใน compose + nginx ให้ตรงกัน |
-
-## พอร์ตที่ถูกใช้อยู่บนเครื่องนี้แล้ว
-
-`80`, `443` (nginx) · `3000` (survey) · `8000`, `8080` (topdee) · `8090` (plane-proxy)
-`6379` (redis) · `6333` (qdrant) · `27017` (mongo) — **4187 ว่าง**

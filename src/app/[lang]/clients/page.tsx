@@ -1,26 +1,32 @@
 import type { Metadata } from "next";
 import Image from "next/image";
+import { notFound } from "next/navigation";
 import CTASection from "@/components/CTASection";
 import PageHero from "@/components/PageHero";
-import { CLIENT_GROUPS } from "@/lib/content";
+import { getDictionary } from "@/dictionaries";
+import { hasLocale } from "@/lib/i18n";
+import { alternatesFor } from "@/lib/metadata";
 
-export const metadata: Metadata = {
-  title: "ผลงาน/ลูกค้า",
-  description:
-    "องค์กรและโครงการที่ไว้วางใจ ที.เอส.จี. 2550 — ดูแลหน้างานมากกว่า 40 แห่งทั่วกรุงเทพฯ และปริมณฑล",
-};
+type Props = { params: Promise<{ lang: string }> };
 
-export default function ClientsPage() {
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { lang } = await params;
+  if (!hasLocale(lang)) return {};
+  const { meta } = getDictionary(lang).clients;
+  return { ...meta, alternates: alternatesFor("/clients", lang) };
+}
+
+export default async function ClientsPage({ params }: Props) {
+  const { lang } = await params;
+  if (!hasLocale(lang)) notFound();
+  const t = getDictionary(lang).clients;
+
   return (
     <>
-      <PageHero
-        eyebrow="ผลงาน/ลูกค้า"
-        title="องค์กรและโครงการที่ไว้วางใจเรา"
-        description="ปัจจุบันดูแลหน้างานมากกว่า 40 แห่งทั่วกรุงเทพฯ และปริมณฑล ทั้งอาคารสำนักงาน คอนโดมิเนียม และหมู่บ้านจัดสรร"
-      />
+      <PageHero eyebrow={t.hero.eyebrow} title={t.hero.title} description={t.hero.description} />
 
       <section className="mx-auto max-w-[1248px] px-5 py-16 sm:px-6 sm:py-20">
-        {CLIENT_GROUPS.map((group, gi) => (
+        {t.groups.map((group, gi) => (
           <div key={group.category} className={gi === 0 ? "mb-12 sm:mb-14" : undefined}>
             <h2 className="mb-6 inline-block border-b-2 border-gold pb-2 font-serif text-[21px] text-brand sm:text-[24px]">
               {group.category}
@@ -45,7 +51,7 @@ export default function ClientsPage() {
             <Image
               key={id}
               src={`/images/${id}.webp`}
-              alt="ภาพหน้างานจริงของ ที.เอส.จี. 2550"
+              alt={t.imageAlt}
               width={900}
               height={600}
               sizes="(max-width: 640px) 100vw, 430px"
@@ -55,7 +61,7 @@ export default function ClientsPage() {
         </div>
       </section>
 
-      <CTASection title="อยากให้เราดูแลหน้างานของคุณ?" />
+      <CTASection lang={lang} title={t.ctaTitle} />
     </>
   );
 }
